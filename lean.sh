@@ -183,7 +183,10 @@ main() {
 
     # 下载部署toolchain缓存
     status_info "下载部署toolchain缓存" download_toolchain
-    
+
+    # 添加额外软件源（istore + nas）
+    status_info "添加额外软件源" add_extra_feeds
+
     # 更新&安装插件
     status_info "更新&安装插件" update_install_feeds
 
@@ -285,6 +288,24 @@ download_toolchain() {
     fi
 }
 
+# 添加额外软件源（istore 应用商店 + NAS/Quickstart）
+add_extra_feeds() {
+    # iStore 应用商店
+    echo 'src-git istore https://github.com/linkease/istore;main' >> feeds.conf.default
+
+    # NAS 相关包
+    echo 'src-git nas https://github.com/linkease/nas-packages.git;master' >> feeds.conf.default
+
+    # NAS LuCI 界面（含 Quickstart 首页/向导）
+    echo 'src-git nas_luci https://github.com/linkease/nas-packages-luci.git;main' >> feeds.conf.default
+
+    # 可选：显示当前 feeds 源
+    if [[ "$DEBUG" = 'true' ]]; then
+        echo "$(color cc "📋 当前feeds.conf.default内容:")"
+        cat feeds.conf.default | grep -v "^#" | grep -v "^$"
+    fi
+}
+
 # 更新&安装插件
 update_install_feeds() {
     ./scripts/feeds update -a 1>/dev/null 2>&1
@@ -300,28 +321,28 @@ add_custom_packages() {
     [ -d "$destination_dir" ] || mkdir -p "$destination_dir"
 
     # 基础插件
-  #  git_clone https://github.com/kongfl888/luci-app-adguardhome
-  #  clone_all lua https://github.com/sirpdboy/luci-app-ddns-go
-  #  clone_all v5-lua https://github.com/sbwml/luci-app-mosdns
-  #  git_clone https://github.com/sbwml/packages_lang_golang golang
-  #  git_clone lede https://github.com/pymumu/luci-app-smartdns
-  #  git_clone https://github.com/pymumu/openwrt-smartdns smartdns
-  #  git_clone https://github.com/ximiTech/luci-app-msd_lite
-  #  git_clone https://github.com/ximiTech/msd_lite
+   git_clone https://github.com/kongfl888/luci-app-adguardhome
+   clone_all lua https://github.com/sirpdboy/luci-app-ddns-go
+   clone_all v5-lua https://github.com/sbwml/luci-app-mosdns
+   git_clone https://github.com/sbwml/packages_lang_golang golang
+   git_clone lede https://github.com/pymumu/luci-app-smartdns
+   git_clone https://github.com/pymumu/openwrt-smartdns smartdns
+   git_clone https://github.com/ximiTech/luci-app-msd_lite
+   git_clone https://github.com/ximiTech/msd_lite
 
     # 科学上网插件
-  #  clone_all https://github.com/fw876/helloworld
-  #  clone_all https://github.com/Openwrt-Passwall/openwrt-passwall-packages
-  #  clone_all https://github.com/Openwrt-Passwall/openwrt-passwall
-  #  clone_all https://github.com/Openwrt-Passwall/openwrt-passwall2
-  #  clone_dir https://github.com/vernesong/OpenClash luci-app-openclash
+   clone_all https://github.com/fw876/helloworld
+   clone_all https://github.com/Openwrt-Passwall/openwrt-passwall-packages
+   clone_all https://github.com/Openwrt-Passwall/openwrt-passwall
+   clone_all https://github.com/Openwrt-Passwall/openwrt-passwall2
+   clone_dir https://github.com/vernesong/OpenClash luci-app-openclash
 
     # Themes
-   # git_clone 18.06 https://github.com/kiddin9/luci-theme-edge
-   # git_clone 18.06 https://github.com/jerrykuku/luci-theme-argon
-   # git_clone 18.06 https://github.com/jerrykuku/luci-app-argon-config
-   # clone_dir https://github.com/xiaoqingfengATGH/luci-theme-infinityfreedom luci-theme-infinityfreedom-ng
-   # clone_dir https://github.com/haiibo/packages luci-theme-opentomcat
+    git_clone 18.06 https://github.com/kiddin9/luci-theme-edge
+    git_clone 18.06 https://github.com/jerrykuku/luci-theme-argon
+    git_clone 18.06 https://github.com/jerrykuku/luci-app-argon-config
+    clone_dir https://github.com/xiaoqingfengATGH/luci-theme-infinityfreedom luci-theme-infinityfreedom-ng
+    clone_dir https://github.com/haiibo/packages luci-theme-opentomcat
 
     # 晶晨宝盒
     clone_all lua https://github.com/ophub/luci-app-amlogic
