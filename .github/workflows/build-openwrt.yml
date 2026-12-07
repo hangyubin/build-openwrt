@@ -1,0 +1,122 @@
+name: Build OpenWrt 25.12 x86_64
+
+on:
+  workflow_dispatch:
+
+env:
+  REPO_URL: https://github.com/openwrt/openwrt
+  REPO_BRANCH: openwrt-25.12
+  CONFIG_FILE: configs/x86_64.config
+  DIY_P1_SH: diy-part1.sh
+  DIY_P2_SH: diy-part2.sh
+  TZ: Asia/Shanghai
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    permissions:
+      actions: write   # 删除 ccache 缓存需要此权限
+      contents: read
+    steps:
+    - uses: actions/checkout@v4
+
+    # ===== 可选：清理旧的工作流运行记录 =====
+    # 保留最近 5 次运行，删除更早的，避免 Actions 页面膨胀
+    - name: Clean old workflow runs
+      uses: tagdots/delete-workflow-runs@v1
+      with:
+        repo-url: ${{ github.server_url }}/${{ github.repository }}
+        min-runs: 5
+        dry-run: false
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Init environment
+      env:
+        DEBIAN_FRONTEND: noninteractive
+      run: |
+        sudo -E apt-get -qq update
+        sudo -E apt-get -qq install -y ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+          bzip2 ccache cmake cpio curl device-tree-compiler fastjar flex gawk gettext gcc-multilib g++-multilib \
+          git gperf haveged help2man intltool libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev \
+          libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev libreadline-dev libssl-dev libtool lrzsz \
+          mkisofs msmtp nano ninja-build p7zip p7zip-full patch pkgconf python3 python3-pyelftools \
+          libpython3-dev qemu-utils rsync scons squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip \
+          vim wget xmlto xxd zlib1g-dev
+        sudo timedatectl set-timezone "$TZ"
+        sudo mkdir -p /workdir && sudo chown $USER:$GROUPS /workdir
+
+    - name: Clone source
+      working-directory: /workdir
+      run: |
+        git clone --depth 1 -b $REPO_BRANCH $REPO_URL openwrt
+        ln -sf /workdir/openwrt $GITHUB_WORKSPACE/openwrt
+
+    # ===== 恢复 ccache 缓存 =====
+    - name: Restore ccache
+      id: restore-ccache
+      uses: actions/cache/restore@v4
+      with:
+        path: /workdir/openwrt/.ccache
+        key: openwrt-x86_64-ccache-${{ github.run_id }}
+        restore-keys: |
+          openwrt-x86_64-ccache-
+
+    # ===== 如果缓存命中，先删除旧缓存，确保本次编译使用干净状态 =====
+    - name: Delete existing ccache if hit
+      if: steps.restore-ccache.outputs.cache-hit == 'true'
+      uses: octokit/request-action@v2.x
+      with:
+        route: DELETE /repos/{repository}/actions/caches?key={key}
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        INPUT_REPOSITORY: ${{ github.repository }}
+        INPUT_KEY: ${{ steps.restore-ccache.outputs.cache-primary-key }}
+
+    - name: diy-part1
+      working-directory: /workdir/openwrt
+      run: |
+        chmod +x $GITHUB_WORKSPACE/$DIY_P1_SH
+        $GITHUB_WORKSPACE/$DIY_P1_SH
+
+    - name: Update & install feeds
+      working-directory: /workdir/openwrt
+      run: |
+        ./scripts/feeds update -a
+        ./scripts/feeds install -a
+
+    - name: diy-part2
+      working-directory: /workdir/openwrt
+      run: |
+        chmod +x $GITHUB_WORKSPACE/$DIY_P2_SH
+        $GITHUB_WORKSPACE/$DIY_P2_SH
+
+    - name: Load config
+      working-directory: /workdir/openwrt
+      run: |
+        cp $GITHUB_WORKSPACE/$CONFIG_FILE .config
+        make defconfig
+
+    - name: Compile
+      working-directory: /workdir/openwrt
+      run: make -j$(nproc) V=s
+
+    # ===== 保存新的 ccache（无论编译成功与否都保存，便于下次加速） =====
+    - name: Save ccache
+      if: always()
+      uses: actions/cache/save@v4
+      with:
+        path: /workdir/openwrt/.ccache
+        key: openwrt-x86_64-ccache-${{ github.run_id }}
+
+    - name: Collect output
+      if: success()
+      run: |
+        mkdir -p $GITHUB_WORKSPACE/output
+        cp -rf /workdir/openwrt/bin/targets/*/* $GITHUB_WORKSPACE/output/
+
+    - uses: actions/upload-artifact@v4
+      if: success()
+      with:
+        name: openwrt-x86_64
+        path: ${{github.workspace}}/output
