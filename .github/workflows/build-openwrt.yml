@@ -23,11 +23,12 @@ jobs:
     # ===== 可选：清理旧的工作流运行记录 =====
     # 保留最近 5 次运行，删除更早的，避免 Actions 页面膨胀
     - name: Clean old workflow runs
-      uses: tagdots/delete-workflow-runs@v1
+      uses: Mattraks/delete-workflow-runs@v2
       with:
-        repo-url: ${{ github.server_url }}/${{ github.repository }}
-        min-runs: 5
-        dry-run: false
+        token: ${{ github.token }}
+        repository: ${{ github.repository }}
+        retain_days: 7
+        keep_minimum_runs: 5
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
