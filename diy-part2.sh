@@ -17,7 +17,7 @@ git clone --depth=1 https://github.com/Openwrt-Passwall/openwrt-passwall package
 # ===== 4. MosDNS（官方快照适配）=====
 # OpenWrt 25.12 需要 Go 1.25+，替换 feeds 中的旧版 Golang
 rm -rf feeds/packages/lang/golang
-git clone https://github.com/sbwml/packages_lang_golang -b 26.x feeds/packages/lang/golang
+git clone https://github.com/OpenListTeam/packages_lang_golang -b 27.x feeds/packages/lang/golang
 # 移除 feeds 中的旧版 v2ray-geodata
 rm -rf feeds/packages/net/v2ray-geodata
 git clone https://github.com/sbwml/luci-app-mosdns -b v5 package/mosdns
