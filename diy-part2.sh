@@ -11,8 +11,6 @@ git clone --depth=1 https://github.com/kenzok8/luci-app-adguardhome.git package/
 # 移除 feeds 自带的旧核心，避免冲突
 rm -rf feeds/packages/net/{xray-core,v2ray-geodata,sing-box,chinadns-ng,dns2socks,hysteria,ipt2socks,microsocks,naiveproxy,shadowsocks-rust,shadowsocksr-libev,simple-obfs,tcping,v2ray-plugin,xray-plugin,geoview,shadow-tls,smartdns}
 rm -rf feeds/luci/applications/luci-app-passwall
-git clone --depth=1 https://github.com/Openwrt-Passwall/openwrt-passwall-packages package/passwall-packages
-git clone --depth=1 https://github.com/Openwrt-Passwall/openwrt-passwall package/passwall-luci
 
 # ===== 4. MosDNS（官方快照适配）=====
 # OpenWrt 25.12 需要 Go 1.25+，替换 feeds 中的旧版 Golang
