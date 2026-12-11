@@ -5,7 +5,7 @@
 git clone --depth=1 https://github.com/jerrykuku/luci-theme-argon.git package/luci-theme-argon
 
 # ===== 2. AdGuardHome =====
-git clone --depth=1 https://github.com/kenzok8/luci-app-adguardhome.git package/luci-app-adguardhome
+git clone --depth=1 https://github.com/kenzok78/luci-app-adguardhome.git package/luci-app-adguardhome
 
 # ===== 3. PassWall（官方推荐方法2）=====
 # 移除 feeds 自带的旧核心，避免冲突
