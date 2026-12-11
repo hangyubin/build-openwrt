@@ -15,13 +15,11 @@ jobs:
   build:
     runs-on: ubuntu-22.04
     permissions:
-      actions: write   # 删除 ccache 缓存需要此权限
-      contents: read
+      actions: write
+      contents: write
     steps:
     - uses: actions/checkout@v4
 
-    # ===== 可选：清理旧的工作流运行记录 =====
-    # 保留最近 5 次运行，删除更早的，避免 Actions 页面膨胀
     - name: Clean old workflow runs
       uses: Mattraks/delete-workflow-runs@v2
       with:
@@ -29,8 +27,6 @@ jobs:
         repository: ${{ github.repository }}
         retain_days: 7
         keep_minimum_runs: 5
-      env:
-        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
     - name: Init environment
       env:
@@ -47,13 +43,19 @@ jobs:
         sudo timedatectl set-timezone "$TZ"
         sudo mkdir -p /workdir && sudo chown $USER:$GROUPS /workdir
 
+    - name: Add swap
+      run: |
+        sudo fallocate -l 4G /swapfile
+        sudo chmod 600 /swapfile
+        sudo mkswap /swapfile
+        sudo swapon /swapfile
+
     - name: Clone source
       working-directory: /workdir
       run: |
         git clone --depth 1 -b $REPO_BRANCH $REPO_URL openwrt
         ln -sf /workdir/openwrt $GITHUB_WORKSPACE/openwrt
 
-    # ===== 恢复 ccache 缓存 =====
     - name: Restore ccache
       id: restore-ccache
       uses: actions/cache/restore@v4
@@ -62,17 +64,6 @@ jobs:
         key: openwrt-x86_64-ccache-${{ github.run_id }}
         restore-keys: |
           openwrt-x86_64-ccache-
-
-    # ===== 如果缓存命中，先删除旧缓存，确保本次编译使用干净状态 =====
-    - name: Delete existing ccache if hit
-      if: steps.restore-ccache.outputs.cache-hit == 'true'
-      uses: octokit/request-action@v2.x
-      with:
-        route: DELETE /repos/{repository}/actions/caches?key={key}
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        INPUT_REPOSITORY: ${{ github.repository }}
-        INPUT_KEY: ${{ steps.restore-ccache.outputs.cache-primary-key }}
 
     - name: diy-part1
       working-directory: /workdir/openwrt
@@ -88,6 +79,8 @@ jobs:
 
     - name: diy-part2
       working-directory: /workdir/openwrt
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
         chmod +x $GITHUB_WORKSPACE/$DIY_P2_SH
         $GITHUB_WORKSPACE/$DIY_P2_SH
@@ -98,11 +91,14 @@ jobs:
         cp $GITHUB_WORKSPACE/$CONFIG_FILE .config
         make defconfig
 
+    - name: Download package
+      working-directory: /workdir/openwrt
+      run: make download -j8
+
     - name: Compile
       working-directory: /workdir/openwrt
       run: make -j$(nproc) V=s
 
-    # ===== 保存新的 ccache（无论编译成功与否都保存，便于下次加速） =====
     - name: Save ccache
       if: always()
       uses: actions/cache/save@v4
@@ -121,3 +117,32 @@ jobs:
       with:
         name: openwrt-x86_64
         path: ${{github.workspace}}/output
+
+    - name: Upload to Release
+      if: success()
+      uses: softprops/action-gh-release@v2
+      with:
+        tag_name: openwrt-25.12-${{ github.run_number }}
+        name: OpenWrt 25.12 x86_64 #${{ github.run_number }}
+        body: |
+          # OpenWrt 25.12 x86_64 自动编译
+
+          ## 默认访问地址
+          - **管理后台**: http://192.168.1.1
+          - **用户名**: root
+          - **密码**: （无密码，首次登录后请立即设置）
+
+          ## 包含功能
+          - AdGuardHome
+          - MosDNS
+          - PassWall
+          - Docker + Docker Compose
+          - Argon 主题
+
+          ## 编译信息
+          - 运行编号: #${{ github.run_number }}
+        files: ${{github.workspace}}/output/*
+        draft: false
+        prerelease: false
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
