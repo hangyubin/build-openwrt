@@ -243,7 +243,7 @@ jobs:
         [ -d logs ] && tar -I zstd -cf $GITHUB_WORKSPACE/logs.tar.zst logs/ || true
 
     - uses: actions/upload-artifact@v4
-      if: always() && hashFiles('${{github.workspace}}/logs.tar.zst') != ''
+      if: always() && hashFiles('logs.tar.zst') != ''
       with:
         name: build-logs-${{ github.run_id }}
         path: ${{github.workspace}}/logs.tar.zst
@@ -265,14 +265,20 @@ jobs:
       id: info
       if: success()
       run: |
-        echo "DATE=$(date +'${{ inputs.date_format }}')" >> $GITHUB_OUTPUT
+        DATE=$(date +'${{ inputs.date_format }}')
         if [ "${{ inputs.kernel_version }}" = "default" ]; then
-          echo "KERNEL_DISPLAY=源码默认" >> $GITHUB_OUTPUT
+          KERNEL_DISPLAY="源码默认"
         else
-          echo "KERNEL_DISPLAY=${{ inputs.kernel_version }}" >> $GITHUB_OUTPUT
+          KERNEL_DISPLAY="${{ inputs.kernel_version }}"
         fi
-        echo "SOURCE_DISPLAY=${{ inputs.source }} (${{ steps.resolve.outputs.REPO_URL }} @ ${{ steps.resolve.outputs.REPO_BRANCH }})" >> $GITHUB_OUTPUT
-        echo "RUN_NUMBER=#${{ github.run_number }}" >> $GITHUB_OUTPUT
+        SOURCE_DISPLAY="${{ inputs.source }} (${{ steps.resolve.outputs.REPO_URL }} @ ${{ steps.resolve.outputs.REPO_BRANCH }})"
+        RUN_NUMBER="#${{ github.run_number }}"
+        {
+          echo "DATE=$DATE"
+          echo "KERNEL_DISPLAY=$KERNEL_DISPLAY"
+          echo "SOURCE_DISPLAY=$SOURCE_DISPLAY"
+          echo "RUN_NUMBER=$RUN_NUMBER"
+        } >> $GITHUB_OUTPUT
 
     - uses: actions/upload-artifact@v4
       if: success() && inputs.upload_artifact == true
