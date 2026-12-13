@@ -1,4 +1,4 @@
-name: Build OpenWrt x86_64
+name: Build OpenWrt
 
 on:
   workflow_dispatch:
@@ -56,10 +56,9 @@ on:
       date_format:
         description: 'Release 日期格式'
         required: true
-        default: '%Y%m%d-%H%M'
+        default: '%Y%m%d'
         type: choice
         options:
-          - '%Y%m%d-%H%M'
           - '%Y%m%d'
 
 env:
@@ -83,6 +82,18 @@ jobs:
         repository: ${{ github.repository }}
         retain_days: 7
         keep_minimum_runs: 5
+
+    - name: Free disk space
+      uses: AdityaGarg8/remove-unwanted-software@v5
+      with:
+        remove-dotnet: true
+        remove-android: true
+        remove-haskell: true
+        remove-codeql: true
+        remove-docker-images: true
+        remove-large-packages: true
+        remove-cached-tools: true
+        remove-swapfile: true
 
     - name: Init environment
       env:
@@ -125,13 +136,22 @@ jobs:
         if [ "${{ inputs.source }}" != "lede" ] && [ -n "${{ inputs.branch }}" ]; then
           BRANCH="${{ inputs.branch }}"
         fi
+
+        # 从配置文件路径提取平台标识，如 x86_64-openwrt.config -> x86_64
+        PLATFORM=$(basename "$CONFIG" | cut -d'-' -f1)
+
         echo "REPO_URL=$URL" >> $GITHUB_ENV
         echo "REPO_BRANCH=$BRANCH" >> $GITHUB_ENV
         echo "CONFIG_FILE=$CONFIG" >> $GITHUB_ENV
+        echo "PLATFORM=$PLATFORM" >> $GITHUB_ENV
         echo "REPO_URL=$URL" >> $GITHUB_OUTPUT
         echo "REPO_BRANCH=$BRANCH" >> $GITHUB_OUTPUT
         echo "CONFIG_FILE=$CONFIG" >> $GITHUB_OUTPUT
-        echo "Resolved: $URL @ $BRANCH, config=$CONFIG"
+        echo "PLATFORM=$PLATFORM" >> $GITHUB_OUTPUT
+        echo "当前触发分支: ${{ github.ref_name }}"
+        echo "配置文件: $CONFIG"
+        echo "平台标识: $PLATFORM"
+        ls -la $GITHUB_WORKSPACE/configs/ || true
 
     - name: Clone source
       working-directory: /workdir
@@ -139,15 +159,32 @@ jobs:
         git clone --depth 1 -b $REPO_BRANCH $REPO_URL openwrt
         ln -sf /workdir/openwrt $GITHUB_WORKSPACE/openwrt
 
+    - name: Load config (before feeds)
+      working-directory: /workdir/openwrt
+      run: |
+        if [ ! -f "$GITHUB_WORKSPACE/$CONFIG_FILE" ]; then
+          echo "配置文件不存在: $GITHUB_WORKSPACE/$CONFIG_FILE"
+          echo "当前触发分支: ${{ github.ref_name }}"
+          ls -la $GITHUB_WORKSPACE/configs/ || true
+          exit 1
+        fi
+        rm -f .config .config.old tmp/.config-target.in
+        cp $GITHUB_WORKSPACE/$CONFIG_FILE .config
+        sed -i "s/^CONFIG_TARGET_ROOTFS_PARTSIZE=.*/CONFIG_TARGET_ROOTFS_PARTSIZE=${{ inputs.rootfs_size }}/" .config
+        make defconfig
+        grep -q "^CONFIG_TARGET_" .config || { echo "配置中没有任何 CONFIG_TARGET_ 目标项，配置文件可能未生效"; exit 1; }
+        echo "当前目标:"
+        grep "^CONFIG_TARGET_" .config | head -10
+
     - name: Restore ccache
       if: inputs.use_toolchain_cache == true
       id: restore-ccache
       uses: actions/cache/restore@v4
       with:
         path: /workdir/openwrt/.ccache
-        key: openwrt-x86_64-ccache-${{ github.run_id }}
+        key: openwrt-ccache-${{ github.run_id }}
         restore-keys: |
-          openwrt-x86_64-ccache-
+          openwrt-ccache-
 
     - name: diy-part1
       working-directory: /workdir/openwrt
@@ -173,12 +210,21 @@ jobs:
         chmod +x $GITHUB_WORKSPACE/$DIY_P2_SH
         $GITHUB_WORKSPACE/$DIY_P2_SH "$SOURCE"
 
-    - name: Load config
+    - name: Re-apply config after feeds
       working-directory: /workdir/openwrt
       run: |
+        if [ ! -f "$GITHUB_WORKSPACE/$CONFIG_FILE" ]; then
+          echo "配置文件不存在: $GITHUB_WORKSPACE/$CONFIG_FILE"
+          echo "当前触发分支: ${{ github.ref_name }}"
+          ls -la $GITHUB_WORKSPACE/configs/ || true
+          exit 1
+        fi
         cp $GITHUB_WORKSPACE/$CONFIG_FILE .config
         sed -i "s/^CONFIG_TARGET_ROOTFS_PARTSIZE=.*/CONFIG_TARGET_ROOTFS_PARTSIZE=${{ inputs.rootfs_size }}/" .config
         make defconfig
+        grep -q "^CONFIG_TARGET_" .config || { echo "配置中没有任何 CONFIG_TARGET_ 目标项，配置文件可能未生效"; exit 1; }
+        echo "当前目标:"
+        grep "^CONFIG_TARGET_" .config | head -10
 
     - name: Download package
       working-directory: /workdir/openwrt
@@ -186,14 +232,30 @@ jobs:
 
     - name: Compile
       working-directory: /workdir/openwrt
-      run: make -j$(nproc) V=s
+      run: |
+        make -j$(($(nproc) + 1)) || {
+          echo "多线程编译失败，降级为单线程重试"
+          make -j1 V=s
+        }
+
+    - name: Package logs
+      if: always()
+      working-directory: /workdir/openwrt
+      run: |
+        [ -d logs ] && tar -I zstd -cf $GITHUB_WORKSPACE/logs.tar.zst logs/ || true
+
+    - uses: actions/upload-artifact@v4
+      if: always() && hashFiles('${{github.workspace}}/logs.tar.zst') != ''
+      with:
+        name: build-logs-${{ github.run_id }}
+        path: ${{github.workspace}}/logs.tar.zst
 
     - name: Save ccache
       if: always() && inputs.use_toolchain_cache == true
       uses: actions/cache/save@v4
       with:
         path: /workdir/openwrt/.ccache
-        key: openwrt-x86_64-ccache-${{ github.run_id }}
+        key: openwrt-ccache-${{ github.run_id }}
 
     - name: Collect output
       if: success()
@@ -209,20 +271,21 @@ jobs:
     - uses: actions/upload-artifact@v4
       if: success() && inputs.upload_artifact == true
       with:
-        name: openwrt-x86_64-${{ steps.date.outputs.DATE }}
+        name: ${{ inputs.source }}-${{ env.PLATFORM }}-${{ steps.date.outputs.DATE }}
         path: ${{github.workspace}}/output
 
     - name: Upload to Release
       if: success() && inputs.upload_release == true
       uses: softprops/action-gh-release@v2
       with:
-        tag_name: ${{ inputs.source }}-x86_64-${{ steps.date.outputs.DATE }}
-        name: ${{ inputs.source }} x86_64 ${{ steps.date.outputs.DATE }}
+        tag_name: ${{ inputs.source }}-${{ env.PLATFORM }}-${{ steps.date.outputs.DATE }}
+        name: ${{ inputs.source }} ${{ env.PLATFORM }} ${{ steps.date.outputs.DATE }}
         body: |
-          # ${{ inputs.source }} x86_64 自动编译
+          # ${{ inputs.source }} ${{ env.PLATFORM }} 自动编译
 
           ## 构建信息
           - **源码**: ${{ inputs.source }} (${{ steps.resolve.outputs.REPO_URL }} @ ${{ steps.resolve.outputs.REPO_BRANCH }})
+          - **平台**: ${{ env.PLATFORM }}
           - **内核版本**: ${{ inputs.kernel_version == 'default' && '源码默认' || inputs.kernel_version }}
           - **配置文件**: ${{ steps.resolve.outputs.CONFIG_FILE }}
           - **编译日期**: ${{ steps.date.outputs.DATE }}
