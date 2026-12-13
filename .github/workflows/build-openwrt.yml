@@ -111,12 +111,10 @@ jobs:
       run: |
         mkdir -p $GITHUB_WORKSPACE/output
         cp -rf /workdir/openwrt/bin/targets/*/* $GITHUB_WORKSPACE/output/
-
-    - uses: actions/upload-artifact@v4
-      if: success()
-      with:
-        name: openwrt-x86_64
-        path: ${{github.workspace}}/output
+        
+    - name: Get current date
+      id: date
+      run: echo "DATE=$(date +'%Y%m%d-%H%M')" >> $GITHUB_OUTPUT
 
     - name: Upload to Release
       if: success()
