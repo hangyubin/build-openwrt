@@ -16,6 +16,10 @@ case "$SOURCE" in
     rm -rf feeds/luci/applications/luci-app-passwall
     git clone --depth=1 https://github.com/Openwrt-Passwall/openwrt-passwall-packages package/passwall-packages
     git clone --depth=1 https://github.com/Openwrt-Passwall/openwrt-passwall package/passwall-luci
+    if [ -f package/passwall-packages/xray-core/Makefile ]; then
+    sed -i 's|PKG_BUILD_DEPENDS:=golang/host|PKG_BUILD_DEPENDS:=golang1.27/host|' package/passwall-packages/xray-core/Makefile
+    echo "已修改 xray-core Makefile 依赖为 golang1.27/host"
+fi
     sed -i 's/default y if aarch64||x86_64/default n/' package/passwall-luci/luci-app-passwall/Makefile 2>/dev/null || true
 
     # ===== MosDNS =====
