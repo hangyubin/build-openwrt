@@ -1,12 +1,63 @@
-name: Build OpenWrt 25.12 x86_64
+name: Build OpenWrt x86_64
 
 on:
   workflow_dispatch:
+    inputs:
+      source:
+        description: '源码'
+        required: true
+        default: 'openwrt'
+        type: choice
+        options:
+          - openwrt
+          - immortalwrt
+          - lede
+      branch:
+        description: '源码分支（留空则使用该源码默认分支）'
+        required: false
+        default: ''
+      kernel_version:
+        description: '内核版本（留空则使用源码默认，如 6.6）'
+        required: false
+        default: ''
+      config_file:
+        description: '配置文件路径'
+        required: true
+        default: 'configs/x86_64.config'
+      lan_ip:
+        description: '默认 LAN IP'
+        required: true
+        default: '192.168.1.1'
+      rootfs_size:
+        description: 'rootfs 分区大小（MB）'
+        required: true
+        default: '1024'
+      use_toolchain_cache:
+        description: '使用 toolchain / ccache 缓存'
+        required: true
+        default: true
+        type: boolean
+      upload_artifact:
+        description: '上传固件到 Artifact'
+        required: true
+        default: false
+        type: boolean
+      upload_release:
+        description: '上传固件到 Release'
+        required: true
+        default: true
+        type: boolean
+      date_format:
+        description: 'Release 日期格式'
+        required: true
+        default: '%Y%m%d-%H%M'
+        type: choice
+        options:
+          - '%Y%m%d-%H%M'
+          - '%Y%m%d'
 
 env:
-  REPO_URL: https://github.com/openwrt/openwrt
-  REPO_BRANCH: openwrt-25.12
-  CONFIG_FILE: configs/x86_64.config
+  CONFIG_FILE: ${{ inputs.config_file }}
   DIY_P1_SH: diy-part1.sh
   DIY_P2_SH: diy-part2.sh
   TZ: Asia/Shanghai
@@ -50,6 +101,21 @@ jobs:
         sudo mkswap /swapfile
         sudo swapon /swapfile
 
+    - name: Resolve source
+      run: |
+        case "${{ inputs.source }}" in
+          openwrt)
+            URL="https://github.com/openwrt/openwrt"; BRANCH="openwrt-25.12" ;;
+          immortalwrt)
+            URL="https://github.com/immortalwrt/immortalwrt"; BRANCH="openwrt-25.12" ;;
+          lede)
+            URL="https://github.com/coolsnowwolf/lede"; BRANCH="master" ;;
+        esac
+        if [ -n "${{ inputs.branch }}" ]; then BRANCH="${{ inputs.branch }}"; fi
+        echo "REPO_URL=$URL" >> $GITHUB_ENV
+        echo "REPO_BRANCH=$BRANCH" >> $GITHUB_ENV
+        echo "Resolved: $URL @ $BRANCH"
+
     - name: Clone source
       working-directory: /workdir
       run: |
@@ -57,6 +123,7 @@ jobs:
         ln -sf /workdir/openwrt $GITHUB_WORKSPACE/openwrt
 
     - name: Restore ccache
+      if: inputs.use_toolchain_cache == true
       id: restore-ccache
       uses: actions/cache/restore@v4
       with:
@@ -67,6 +134,9 @@ jobs:
 
     - name: diy-part1
       working-directory: /workdir/openwrt
+      env:
+        LAN_IP: ${{ inputs.lan_ip }}
+        KERNEL_VERSION: ${{ inputs.kernel_version }}
       run: |
         chmod +x $GITHUB_WORKSPACE/$DIY_P1_SH
         $GITHUB_WORKSPACE/$DIY_P1_SH
@@ -89,6 +159,7 @@ jobs:
       working-directory: /workdir/openwrt
       run: |
         cp $GITHUB_WORKSPACE/$CONFIG_FILE .config
+        sed -i "s/^CONFIG_TARGET_ROOTFS_PARTSIZE=.*/CONFIG_TARGET_ROOTFS_PARTSIZE=${{ inputs.rootfs_size }}/" .config
         make defconfig
 
     - name: Download package
@@ -100,7 +171,7 @@ jobs:
       run: make -j$(nproc) V=s
 
     - name: Save ccache
-      if: always()
+      if: always() && inputs.use_toolchain_cache == true
       uses: actions/cache/save@v4
       with:
         path: /workdir/openwrt/.ccache
@@ -111,22 +182,36 @@ jobs:
       run: |
         mkdir -p $GITHUB_WORKSPACE/output
         cp -rf /workdir/openwrt/bin/targets/*/* $GITHUB_WORKSPACE/output/
-        
+
     - name: Get current date
       id: date
-      run: echo "DATE=$(date +'%Y%m%d-%H%M')" >> $GITHUB_OUTPUT
+      if: success() && inputs.upload_release == true
+      run: echo "DATE=$(date +'${{ inputs.date_format }}')" >> $GITHUB_OUTPUT
+
+    - uses: actions/upload-artifact@v4
+      if: success() && inputs.upload_artifact == true
+      with:
+        name: openwrt-x86_64
+        path: ${{github.workspace}}/output
 
     - name: Upload to Release
-      if: success()
+      if: success() && inputs.upload_release == true
       uses: softprops/action-gh-release@v2
       with:
-        tag_name: openwrt-25.12-${{ github.run_number }}
-        name: OpenWrt 25.12 x86_64 #${{ github.run_number }}
+        tag_name: openwrt-${{ steps.date.outputs.DATE }}
+        name: OpenWrt ${{ inputs.source }} x86_64 ${{ steps.date.outputs.DATE }}
         body: |
-          # OpenWrt 25.12 x86_64 自动编译
+          # OpenWrt x86_64 自动编译
+
+          ## 构建信息
+          - **源码**: ${{ inputs.source }} (${{ env.REPO_URL }} @ ${{ env.REPO_BRANCH }})
+          - **内核版本**: ${{ inputs.kernel_version || '源码默认' }}
+          - **配置文件**: ${{ inputs.config_file }}
+          - **编译日期**: ${{ steps.date.outputs.DATE }}
+          - **运行编号**: #${{ github.run_number }}
 
           ## 默认访问地址
-          - **管理后台**: http://192.168.1.1
+          - **管理后台**: http://${{ inputs.lan_ip }}
           - **用户名**: root
           - **密码**: （无密码，首次登录后请立即设置）
 
@@ -136,9 +221,9 @@ jobs:
           - PassWall
           - Docker + Docker Compose
           - Argon 主题
-
-          ## 编译信息
-          - 运行编号: #${{ github.run_number }}
+          - KMS (vlmcsd)
+          - OpenSSH
+          - USB 网卡支持
         files: ${{github.workspace}}/output/*
         draft: false
         prerelease: false
