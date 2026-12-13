@@ -180,7 +180,7 @@ main() {
     # 下载部署toolchain缓存
     status_info "下载部署toolchain缓存" download_toolchain
     # 添加额外软件源（istore + nas）
-    status_info "添加额外软件源" add_extra_feeds
+    # status_info "添加额外软件源" add_extra_feeds
     # 更新&安装插件
     status_info "更新&安装插件" update_install_feeds
     # 添加额外插件
