@@ -56,9 +56,10 @@ on:
       date_format:
         description: 'Release 日期格式'
         required: true
-        default: '%Y%m%d'
+        default: '%Y%m%d-%H%M'
         type: choice
         options:
+          - '%Y%m%d-%H%M'
           - '%Y%m%d'
 
 env:
@@ -136,10 +137,7 @@ jobs:
         if [ "${{ inputs.source }}" != "lede" ] && [ -n "${{ inputs.branch }}" ]; then
           BRANCH="${{ inputs.branch }}"
         fi
-
-        # 从配置文件路径提取平台标识，如 x86_64-openwrt.config -> x86_64
         PLATFORM=$(basename "$CONFIG" | cut -d'-' -f1)
-
         echo "REPO_URL=$URL" >> $GITHUB_ENV
         echo "REPO_BRANCH=$BRANCH" >> $GITHUB_ENV
         echo "CONFIG_FILE=$CONFIG" >> $GITHUB_ENV
@@ -263,32 +261,38 @@ jobs:
         mkdir -p $GITHUB_WORKSPACE/output
         cp -rf /workdir/openwrt/bin/targets/*/* $GITHUB_WORKSPACE/output/
 
-    - name: Get current date
-      id: date
+    - name: Get build info
+      id: info
       if: success()
-      run: echo "DATE=$(date +'${{ inputs.date_format }}')" >> $GITHUB_OUTPUT
+      run: |
+        echo "DATE=$(date +'${{ inputs.date_format }}')" >> $GITHUB_OUTPUT
+        if [ "${{ inputs.kernel_version }}" = "default" ]; then
+          echo "KERNEL_DISPLAY=源码默认" >> $GITHUB_OUTPUT
+        else
+          echo "KERNEL_DISPLAY=${{ inputs.kernel_version }}" >> $GITHUB_OUTPUT
+        fi
 
     - uses: actions/upload-artifact@v4
       if: success() && inputs.upload_artifact == true
       with:
-        name: ${{ inputs.source }}-${{ env.PLATFORM }}-${{ steps.date.outputs.DATE }}
+        name: ${{ inputs.source }}-${{ env.PLATFORM }}-${{ steps.info.outputs.DATE }}
         path: ${{github.workspace}}/output
 
     - name: Upload to Release
       if: success() && inputs.upload_release == true
       uses: softprops/action-gh-release@v2
       with:
-        tag_name: ${{ inputs.source }}-${{ env.PLATFORM }}-${{ steps.date.outputs.DATE }}
-        name: ${{ inputs.source }} ${{ env.PLATFORM }} ${{ steps.date.outputs.DATE }}
+        tag_name: ${{ inputs.source }}-${{ env.PLATFORM }}-${{ steps.info.outputs.DATE }}
+        name: ${{ inputs.source }} ${{ env.PLATFORM }} ${{ steps.info.outputs.DATE }}
         body: |
           # ${{ inputs.source }} ${{ env.PLATFORM }} 自动编译
 
           ## 构建信息
           - **源码**: ${{ inputs.source }} (${{ steps.resolve.outputs.REPO_URL }} @ ${{ steps.resolve.outputs.REPO_BRANCH }})
           - **平台**: ${{ env.PLATFORM }}
-          - **内核版本**: ${{ inputs.kernel_version == 'default' && '源码默认' || inputs.kernel_version }}
+          - **内核版本**: ${{ steps.info.outputs.KERNEL_DISPLAY }}
           - **配置文件**: ${{ steps.resolve.outputs.CONFIG_FILE }}
-          - **编译日期**: ${{ steps.date.outputs.DATE }}
+          - **编译日期**: ${{ steps.info.outputs.DATE }}
           - **运行编号**: #${{ github.run_number }}
 
           ## 默认访问地址
