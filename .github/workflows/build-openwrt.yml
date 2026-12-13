@@ -271,6 +271,8 @@ jobs:
         else
           echo "KERNEL_DISPLAY=${{ inputs.kernel_version }}" >> $GITHUB_OUTPUT
         fi
+        echo "SOURCE_DISPLAY=${{ inputs.source }} (${{ steps.resolve.outputs.REPO_URL }} @ ${{ steps.resolve.outputs.REPO_BRANCH }})" >> $GITHUB_OUTPUT
+        echo "RUN_NUMBER=#${{ github.run_number }}" >> $GITHUB_OUTPUT
 
     - uses: actions/upload-artifact@v4
       if: success() && inputs.upload_artifact == true
@@ -288,12 +290,12 @@ jobs:
           # ${{ inputs.source }} ${{ env.PLATFORM }} 自动编译
 
           ## 构建信息
-          - **源码**: ${{ inputs.source }} (${{ steps.resolve.outputs.REPO_URL }} @ ${{ steps.resolve.outputs.REPO_BRANCH }})
+          - **源码**: ${{ steps.info.outputs.SOURCE_DISPLAY }}
           - **平台**: ${{ env.PLATFORM }}
           - **内核版本**: ${{ steps.info.outputs.KERNEL_DISPLAY }}
           - **配置文件**: ${{ steps.resolve.outputs.CONFIG_FILE }}
           - **编译日期**: ${{ steps.info.outputs.DATE }}
-          - **运行编号**: #${{ github.run_number }}
+          - **运行编号**: ${{ steps.info.outputs.RUN_NUMBER }}
 
           ## 默认访问地址
           - **管理后台**: http://${{ inputs.lan_ip }}
