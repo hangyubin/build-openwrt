@@ -214,10 +214,10 @@ jobs:
       if: success() && inputs.upload_release == true
       uses: softprops/action-gh-release@v2
       with:
-        tag_name: openwrt-${{ steps.date.outputs.DATE }}
-        name: OpenWrt ${{ inputs.source }} x86_64 ${{ steps.date.outputs.DATE }}
+        tag_name: ${{ inputs.source }}-x86_64-${{ steps.date.outputs.DATE }}
+        name: ${{ inputs.source }} x86_64 ${{ steps.date.outputs.DATE }}
         body: |
-          # OpenWrt x86_64 自动编译
+          # ${{ inputs.source }} x86_64 自动编译
 
           ## 构建信息
           - **源码**: ${{ inputs.source }} (${{ steps.resolve.outputs.REPO_URL }} @ ${{ steps.resolve.outputs.REPO_BRANCH }})
