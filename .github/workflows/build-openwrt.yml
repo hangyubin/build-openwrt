@@ -38,16 +38,6 @@ on:
         description: 'rootfs 分区大小（MB）'
         required: true
         default: '1024'
-      use_toolchain_cache:
-        description: '使用 toolchain / ccache 缓存'
-        required: true
-        default: true
-        type: boolean
-      upload_artifact:
-        description: '上传固件到 Artifact'
-        required: true
-        default: false
-        type: boolean
       upload_release:
         description: '上传固件到 Release'
         required: true
@@ -76,50 +66,6 @@ jobs:
     steps:
     - uses: actions/checkout@v4
 
-    - name: Clean old workflow runs
-      uses: Mattraks/delete-workflow-runs@v2
-      with:
-        token: ${{ github.token }}
-        repository: ${{ github.repository }}
-        retain_days: 7
-        keep_minimum_runs: 5
-
-    - name: Free disk space
-      uses: AdityaGarg8/remove-unwanted-software@v5
-      with:
-        remove-dotnet: true
-        remove-android: true
-        remove-haskell: true
-        remove-codeql: true
-        remove-docker-images: true
-        remove-large-packages: true
-        remove-cached-tools: true
-        remove-swapfile: true
-
-    - name: Init environment
-      env:
-        DEBIAN_FRONTEND: noninteractive
-      run: |
-        sudo -E apt-get -qq update
-        sudo -E apt-get -qq install -y ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
-          bzip2 ccache cmake cpio curl device-tree-compiler fastjar flex gawk gettext gcc-multilib g++-multilib \
-          git gperf haveged help2man intltool libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev \
-          libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev libreadline-dev libssl-dev libtool lrzsz \
-          mkisofs msmtp nano ninja-build p7zip p7zip-full patch pkgconf python3 python3-pyelftools \
-          libpython3-dev qemu-utils rsync scons squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip \
-          vim wget xmlto xxd zlib1g-dev
-        sudo timedatectl set-timezone "$TZ"
-        sudo mkdir -p /workdir && sudo chown $USER:$GROUPS /workdir
-
-    - name: Add swap
-      run: |
-        sudo swapoff /swapfile 2>/dev/null || true
-        sudo rm -f /swapfile
-        sudo fallocate -l 4G /swapfile
-        sudo chmod 600 /swapfile
-        sudo mkswap /swapfile
-        sudo swapon /swapfile
-
     - name: Resolve source
       id: resolve
       run: |
@@ -146,9 +92,7 @@ jobs:
         echo "REPO_BRANCH=$BRANCH" >> $GITHUB_OUTPUT
         echo "CONFIG_FILE=$CONFIG" >> $GITHUB_OUTPUT
         echo "PLATFORM=$PLATFORM" >> $GITHUB_OUTPUT
-        echo "当前触发分支: ${{ github.ref_name }}"
         echo "配置文件: $CONFIG"
-        echo "平台标识: $PLATFORM"
         ls -la $GITHUB_WORKSPACE/configs/ || true
 
     - name: Clone source
@@ -157,32 +101,29 @@ jobs:
         git clone --depth 1 -b $REPO_BRANCH $REPO_URL openwrt
         ln -sf /workdir/openwrt $GITHUB_WORKSPACE/openwrt
 
-    - name: Load config (before feeds)
-      working-directory: /workdir/openwrt
+    - name: Init environment
+      env:
+        DEBIAN_FRONTEND: noninteractive
       run: |
-        if [ ! -f "$GITHUB_WORKSPACE/$CONFIG_FILE" ]; then
-          echo "配置文件不存在: $GITHUB_WORKSPACE/$CONFIG_FILE"
-          echo "当前触发分支: ${{ github.ref_name }}"
-          ls -la $GITHUB_WORKSPACE/configs/ || true
-          exit 1
-        fi
-        rm -f .config .config.old tmp/.config-target.in
-        cp $GITHUB_WORKSPACE/$CONFIG_FILE .config
-        sed -i "s/^CONFIG_TARGET_ROOTFS_PARTSIZE=.*/CONFIG_TARGET_ROOTFS_PARTSIZE=${{ inputs.rootfs_size }}/" .config
-        make defconfig
-        grep -q "^CONFIG_TARGET_" .config || { echo "配置中没有任何 CONFIG_TARGET_ 目标项，配置文件可能未生效"; exit 1; }
-        echo "当前目标:"
-        grep "^CONFIG_TARGET_" .config | head -10
+        sudo -E apt-get -qq update
+        sudo -E apt-get -qq install -y ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+          bzip2 ccache cmake cpio curl device-tree-compiler fastjar flex gawk gettext gcc-multilib g++-multilib \
+          git gperf haveged help2man intltool libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev \
+          libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev libreadline-dev libssl-dev libtool lrzsz \
+          mkisofs msmtp nano ninja-build p7zip p7zip-full patch pkgconf python3 python3-pyelftools \
+          libpython3-dev qemu-utils rsync scons squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip \
+          vim wget xmlto xxd zlib1g-dev
+        sudo timedatectl set-timezone "$TZ"
+        sudo mkdir -p /workdir && sudo chown $USER:$GROUPS /workdir
 
-    - name: Restore ccache
-      if: inputs.use_toolchain_cache == true
-      id: restore-ccache
-      uses: actions/cache/restore@v4
-      with:
-        path: /workdir/openwrt/.ccache
-        key: openwrt-ccache-${{ github.run_id }}
-        restore-keys: |
-          openwrt-ccache-
+    - name: Add swap
+      run: |
+        sudo swapoff /swapfile 2>/dev/null || true
+        sudo rm -f /swapfile
+        sudo fallocate -l 4G /swapfile
+        sudo chmod 600 /swapfile
+        sudo mkswap /swapfile
+        sudo swapon /swapfile
 
     - name: diy-part1
       working-directory: /workdir/openwrt
@@ -208,19 +149,17 @@ jobs:
         chmod +x $GITHUB_WORKSPACE/$DIY_P2_SH
         $GITHUB_WORKSPACE/$DIY_P2_SH "$SOURCE"
 
-    - name: Re-apply config after feeds
+    - name: Load config
       working-directory: /workdir/openwrt
       run: |
         if [ ! -f "$GITHUB_WORKSPACE/$CONFIG_FILE" ]; then
           echo "配置文件不存在: $GITHUB_WORKSPACE/$CONFIG_FILE"
-          echo "当前触发分支: ${{ github.ref_name }}"
-          ls -la $GITHUB_WORKSPACE/configs/ || true
           exit 1
         fi
+        rm -f .config .config.old tmp/.config-target.in tmp/.config-package.in
         cp $GITHUB_WORKSPACE/$CONFIG_FILE .config
         sed -i "s/^CONFIG_TARGET_ROOTFS_PARTSIZE=.*/CONFIG_TARGET_ROOTFS_PARTSIZE=${{ inputs.rootfs_size }}/" .config
         make defconfig
-        grep -q "^CONFIG_TARGET_" .config || { echo "配置中没有任何 CONFIG_TARGET_ 目标项，配置文件可能未生效"; exit 1; }
         echo "当前目标:"
         grep "^CONFIG_TARGET_" .config | head -10
 
@@ -236,25 +175,6 @@ jobs:
           make -j1 V=s
         }
 
-    - name: Package logs
-      if: always()
-      working-directory: /workdir/openwrt
-      run: |
-        [ -d logs ] && tar -I zstd -cf $GITHUB_WORKSPACE/logs.tar.zst logs/ || true
-
-    - uses: actions/upload-artifact@v4
-      if: always() && hashFiles('logs.tar.zst') != ''
-      with:
-        name: build-logs-${{ github.run_id }}
-        path: ${{github.workspace}}/logs.tar.zst
-
-    - name: Save ccache
-      if: always() && inputs.use_toolchain_cache == true
-      uses: actions/cache/save@v4
-      with:
-        path: /workdir/openwrt/.ccache
-        key: openwrt-ccache-${{ github.run_id }}
-
     - name: Collect output
       if: success()
       run: |
@@ -266,25 +186,9 @@ jobs:
       if: success()
       run: |
         DATE=$(date +'${{ inputs.date_format }}')
-        if [ "${{ inputs.kernel_version }}" = "default" ]; then
-          KERNEL_DISPLAY="源码默认"
-        else
-          KERNEL_DISPLAY="${{ inputs.kernel_version }}"
-        fi
-        SOURCE_DISPLAY="${{ inputs.source }} (${{ steps.resolve.outputs.REPO_URL }} @ ${{ steps.resolve.outputs.REPO_BRANCH }})"
         RUN_NUMBER="#${{ github.run_number }}"
-        {
-          echo "DATE=$DATE"
-          echo "KERNEL_DISPLAY=$KERNEL_DISPLAY"
-          echo "SOURCE_DISPLAY=$SOURCE_DISPLAY"
-          echo "RUN_NUMBER=$RUN_NUMBER"
-        } >> $GITHUB_OUTPUT
-
-    - uses: actions/upload-artifact@v4
-      if: success() && inputs.upload_artifact == true
-      with:
-        name: ${{ inputs.source }}-${{ env.PLATFORM }}-${{ steps.info.outputs.DATE }}
-        path: ${{github.workspace}}/output
+        echo "DATE=$DATE" >> $GITHUB_OUTPUT
+        echo "RUN_NUMBER=$RUN_NUMBER" >> $GITHUB_OUTPUT
 
     - name: Upload to Release
       if: success() && inputs.upload_release == true
@@ -296,10 +200,9 @@ jobs:
           # ${{ inputs.source }} ${{ env.PLATFORM }} 自动编译
 
           ## 构建信息
-          - **源码**: ${{ steps.info.outputs.SOURCE_DISPLAY }}
+          - **源码**: ${{ inputs.source }}
           - **平台**: ${{ env.PLATFORM }}
-          - **内核版本**: ${{ steps.info.outputs.KERNEL_DISPLAY }}
-          - **配置文件**: ${{ steps.resolve.outputs.CONFIG_FILE }}
+          - **配置文件**: ${{ env.CONFIG_FILE }}
           - **编译日期**: ${{ steps.info.outputs.DATE }}
           - **运行编号**: ${{ steps.info.outputs.RUN_NUMBER }}
 
@@ -312,7 +215,7 @@ jobs:
           - AdGuardHome
           - MosDNS
           - PassWall
-          - Docker + Docker Compose
+          - Docker
           - Argon 主题
           - OpenSSH
           - USB 网卡支持
