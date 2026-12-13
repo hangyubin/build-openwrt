@@ -1,5 +1,4 @@
 #!/bin/bash
-
 # 打包toolchain目录
 if [[ "$REBUILD_TOOLCHAIN" = 'true' ]]; then
     cd $OPENWRT_PATH
@@ -174,40 +173,30 @@ clone_all() {
 main() {
     echo "$(color cp "🚀 开始运行自定义脚本")"
     echo "========================================"
-
     # 拉取编译源码
     status_info "拉取编译源码" clone_source_code
-
     # 设置环境变量
     status_info "设置环境变量" set_variable_values
-
     # 下载部署toolchain缓存
     status_info "下载部署toolchain缓存" download_toolchain
-
     # 添加额外软件源（istore + nas）
     status_info "添加额外软件源" add_extra_feeds
-
     # 更新&安装插件
     status_info "更新&安装插件" update_install_feeds
-
     # 添加额外插件
     status_info "添加额外插件" add_custom_packages
-
     # 加载个人设置
     status_info "加载个人设置" apply_custom_settings
-
     # 更新配置文件
     status_info "更新配置文件" update_config_file
-
+    # 显示 Go/Xray 诊断信息
+    status_info "显示 Go/Xray 诊断信息" show_go_build_info
     # 下载openclash运行内核
     status_info "下载openclash运行内核" preset_openclash_core
-
     # 下载zsh终端工具
     status_info "下载zsh终端工具" preset_shell_tools
-
     # 显示编译信息
     show_build_info
-
     echo "$(color cp "✅ 自定义脚本运行完成")"
     echo "========================================"
 }
@@ -219,7 +208,6 @@ clone_source_code() {
     echo "REPO_URL=$REPO_URL" >> $GITHUB_ENV
     REPO_BRANCH="master"
     echo "REPO_BRANCH=$REPO_BRANCH" >> $GITHUB_ENV
-
     # 拉取编译源码
     cd /workdir
     git clone -q -b "$REPO_BRANCH" --single-branch "$REPO_URL" openwrt
@@ -235,28 +223,23 @@ clone_source_code() {
 # 设置环境变量
 set_variable_values() {
     local TARGET_NAME SUBTARGET_NAME KERNEL TOOLS_HASH
-
     # 源仓库与分支
     SOURCE_REPO=$(basename "$REPO_URL")
     echo "SOURCE_REPO=$SOURCE_REPO" >> $GITHUB_ENV
     echo "LITE_BRANCH=${REPO_BRANCH#*-}" >> $GITHUB_ENV
-
     # 平台架构
     TARGET_NAME=$(grep -oP "^CONFIG_TARGET_\K[a-z0-9]+(?==y)" "$GITHUB_WORKSPACE/$CONFIG_FILE")
     SUBTARGET_NAME=$(grep -oP "^CONFIG_TARGET_${TARGET_NAME}_\K[a-z0-9]+(?==y)" "$GITHUB_WORKSPACE/$CONFIG_FILE")
     DEVICE_TARGET="$TARGET_NAME-$SUBTARGET_NAME"
     echo "DEVICE_TARGET=$DEVICE_TARGET" >> $GITHUB_ENV
-
     # 内核版本
     KERNEL=$(grep -oP 'KERNEL_PATCHVER:=\K[\d\.]+' "target/linux/$TARGET_NAME/Makefile")
     KERNEL_VERSION=$(grep -oP 'LINUX_KERNEL_HASH-\K[\d\.]+' "include/kernel-$KERNEL")
     echo "KERNEL_VERSION=$KERNEL_VERSION" >> $GITHUB_ENV
-
     # toolchain缓存文件名
     TOOLS_HASH=$(git log -1 --pretty=format:"%h" tools toolchain)
     CACHE_NAME="$SOURCE_REPO-${REPO_BRANCH#*-}-$DEVICE_TARGET-cache-$TOOLS_HASH"
     echo "CACHE_NAME=$CACHE_NAME" >> $GITHUB_ENV
-
     # 源码更新信息（--format 使用单引号，避免双引号嵌套）
     echo "COMMIT_AUTHOR=$(git show -s --date=short --format='作者: %an')" >> $GITHUB_ENV
     echo "COMMIT_DATE=$(git show -s --date=short --format='时间: %ci')" >> $GITHUB_ENV
@@ -292,13 +275,10 @@ download_toolchain() {
 add_extra_feeds() {
     # iStore 应用商店
     echo 'src-git istore https://github.com/linkease/istore;main' >> feeds.conf.default
-
     # NAS 相关包
     echo 'src-git nas https://github.com/linkease/nas-packages.git;master' >> feeds.conf.default
-
     # NAS LuCI 界面（含 Quickstart 首页/向导）
     echo 'src-git nas_luci https://github.com/linkease/nas-packages-luci.git;main' >> feeds.conf.default
-
     # 可选：显示当前 feeds 源
     if [[ "$DEBUG" = 'true' ]]; then
         echo "$(color cc "📋 当前feeds.conf.default内容:")"
@@ -310,32 +290,40 @@ add_extra_feeds() {
 update_install_feeds() {
     ./scripts/feeds update -a 1>/dev/null 2>&1
     ./scripts/feeds install -a 1>/dev/null 2>&1
+
+    # LEDE 的 coolsnowwolf/packages 当前只有 golang 包，且默认是 Go 1.27.x。
+    # 这里只做诊断，不强制改成 golang1.27/host，因为 LEDE 没有该版本目录。
+    if [[ -d feeds/packages/lang/golang ]]; then
+        echo "🔍 LEDE 当前 Go feed:"
+        grep -nE 'GO_VERSION_MAJOR_MINOR|GO_VERSION_PATCH|PKG_NAME' feeds/packages/lang/golang/golang/Makefile 2>/dev/null || true
+    fi
 }
 
 # 添加额外插件
 add_custom_packages() {
     echo "📦 添加额外插件..."
-
     # 创建插件保存目录
     destination_dir="package/A"
     [ -d "$destination_dir" ] || mkdir -p "$destination_dir"
 
     # 基础插件
-   git_clone https://github.com/kongfl888/luci-app-adguardhome
-   clone_all lua https://github.com/sirpdboy/luci-app-ddns-go
-   clone_all v5-lua https://github.com/sbwml/luci-app-mosdns
-   git_clone https://github.com/sbwml/packages_lang_golang golang
-   git_clone lede https://github.com/pymumu/luci-app-smartdns
-   git_clone https://github.com/pymumu/openwrt-smartdns smartdns
-   git_clone https://github.com/ximiTech/luci-app-msd_lite
-   git_clone https://github.com/ximiTech/msd_lite
+    git_clone https://github.com/kongfl888/luci-app-adguardhome
+    clone_all lua https://github.com/sirpdboy/luci-app-ddns-go
+    clone_all v5-lua https://github.com/sbwml/luci-app-mosdns
+    # LEDE 自带 feeds/packages/lang/golang，当前为 Go 1.27.x。
+    # 不再克隆到 package/golang，避免与 feed 中的 golang 包重复或冲突。
+    # git_clone https://github.com/sbwml/packages_lang_golang golang
+    git_clone lede https://github.com/pymumu/luci-app-smartdns
+    git_clone https://github.com/pymumu/openwrt-smartdns smartdns
+    git_clone https://github.com/ximiTech/luci-app-msd_lite
+    git_clone https://github.com/ximiTech/msd_lite
 
     # 科学上网插件
-   clone_all https://github.com/fw876/helloworld
-   clone_all https://github.com/Openwrt-Passwall/openwrt-passwall-packages
-   clone_all https://github.com/Openwrt-Passwall/openwrt-passwall
-   clone_all https://github.com/Openwrt-Passwall/openwrt-passwall2
-   clone_dir https://github.com/vernesong/OpenClash luci-app-openclash
+    clone_all https://github.com/fw876/helloworld
+    clone_all https://github.com/Openwrt-Passwall/openwrt-passwall-packages
+    clone_all https://github.com/Openwrt-Passwall/openwrt-passwall
+    clone_all https://github.com/Openwrt-Passwall/openwrt-passwall2
+    clone_dir https://github.com/vernesong/OpenClash luci-app-openclash
 
     # Themes
     git_clone 18.06 https://github.com/kiddin9/luci-theme-edge
@@ -354,6 +342,35 @@ add_custom_packages() {
         -e 's?\.\./\.\./\(lang\|devel\)?$(TOPDIR)/feeds/packages/\1?' \
         -e 's?\.\./\.\./luci.mk?$(TOPDIR)/feeds/luci/luci.mk?'
 
+    # LEDE 没有 golang1.27 包，不能使用 golang1.27/host。
+    # Xray 继续使用 golang/host，由 LEDE 当前 Go 1.27.x 编译。
+    ensure_xray_uses_default_golang() {
+        local xray_makefile
+
+        xray_makefile=$(find package feeds -path '*/xray-core/Makefile' -type f 2>/dev/null | head -n 1)
+        if [ -z "$xray_makefile" ]; then
+            echo "⚠️ 未找到 xray-core/Makefile，跳过 Xray Go 依赖检查"
+            return 0
+        fi
+
+        echo "🔍 找到 Xray Makefile: $xray_makefile"
+        grep -nE 'PKG_VERSION|PKG_BUILD_DEPENDS|GO_PKG' "$xray_makefile" || true
+
+        # 防止误把 OpenWrt 25.12 的 golang1.27/host 写法带到 LEDE
+        if grep -q '^PKG_BUILD_DEPENDS:=golang1\.27/host$' "$xray_makefile"; then
+            sed -i 's/^PKG_BUILD_DEPENDS:=golang1\.27\/host$/PKG_BUILD_DEPENDS:=golang\/host/' "$xray_makefile"
+            echo "✅ 已将 Xray 从 golang1.27/host 恢复为 LEDE 可用的 golang/host"
+        elif grep -q '^PKG_BUILD_DEPENDS:=golang/host$' "$xray_makefile"; then
+            echo "✅ Xray 已使用 LEDE 默认 golang/host"
+        else
+            echo "⚠️ Xray 的 PKG_BUILD_DEPENDS 不是预期值，请人工检查"
+        fi
+
+        grep -nE 'PKG_VERSION|PKG_BUILD_DEPENDS|GO_PKG' "$xray_makefile" || true
+    }
+
+    ensure_xray_uses_default_golang
+
     # 转换插件语言翻译
     for e in $(ls -d $destination_dir/luci-*/po feeds/luci/applications/luci-*/po); do
         if [[ -d $e/zh-cn && ! -d $e/zh_Hans ]]; then
@@ -367,7 +384,6 @@ add_custom_packages() {
 # 加载个人设置
 apply_custom_settings() {
     local orig_version
-
     [ -e "$GITHUB_WORKSPACE/files" ] && mv "$GITHUB_WORKSPACE/files" files
 
     # 设置固件rootfs大小
@@ -405,6 +421,27 @@ apply_custom_settings() {
 update_config_file() {
     [ -e "$GITHUB_WORKSPACE/$CONFIG_FILE" ] && cp -f "$GITHUB_WORKSPACE/$CONFIG_FILE" .config
     make defconfig 1>/dev/null 2>&1
+}
+
+# 显示 Go 工具链与 Xray 诊断信息
+show_go_build_info() {
+    echo "========================================"
+    echo "🔍 LEDE Go 工具链与 Xray 诊断"
+    echo "========================================"
+
+    echo "--- Go 包目录 ---"
+    find feeds/packages/lang package -maxdepth 3 -type d -name 'golang*' 2>/dev/null | sort
+
+    echo "--- LEDE 默认 Go 版本 ---"
+    grep -nE 'GO_VERSION_MAJOR_MINOR|GO_VERSION_PATCH|PKG_NAME' \
+        feeds/packages/lang/golang/golang/Makefile 2>/dev/null || true
+
+    echo "--- Xray Makefile ---"
+    find package feeds -path '*/xray-core/Makefile' -type f -print -exec \
+        grep -nE 'PKG_VERSION|PKG_BUILD_DEPENDS|GO_PKG' {} \; 2>/dev/null || true
+
+    echo "--- .config 中 Go/Xray 配置 ---"
+    grep -E 'CONFIG_PACKAGE_(golang|xray-core)|CONFIG_GOLANG' .config 2>/dev/null || true
 }
 
 # 检测指令集架构
