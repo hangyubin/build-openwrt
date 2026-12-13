@@ -94,13 +94,7 @@ jobs:
         echo "PLATFORM=$PLATFORM" >> $GITHUB_OUTPUT
         echo "配置文件: $CONFIG"
         ls -la $GITHUB_WORKSPACE/configs/ || true
-
-    - name: Clone source
-      working-directory: /workdir
-      run: |
-        git clone --depth 1 -b $REPO_BRANCH $REPO_URL openwrt
-        ln -sf /workdir/openwrt $GITHUB_WORKSPACE/openwrt
-
+        
     - name: Init environment
       env:
         DEBIAN_FRONTEND: noninteractive
@@ -115,6 +109,12 @@ jobs:
           vim wget xmlto xxd zlib1g-dev
         sudo timedatectl set-timezone "$TZ"
         sudo mkdir -p /workdir && sudo chown $USER:$GROUPS /workdir
+        
+    - name: Clone source
+      working-directory: /workdir
+      run: |
+        git clone --depth 1 -b $REPO_BRANCH $REPO_URL openwrt
+        ln -sf /workdir/openwrt $GITHUB_WORKSPACE/openwrt
 
     - name: Add swap
       run: |
