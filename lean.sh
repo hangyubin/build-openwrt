@@ -20,10 +20,8 @@ if [[ "$REBUILD_TOOLCHAIN" = 'true' ]]; then
     echo "✅ 工具链打包完成"
     exit 0
 fi
-
 # 创建toolchain缓存保存目录
 [ -d "$GITHUB_WORKSPACE/output" ] || mkdir "$GITHUB_WORKSPACE/output"
-
 # 颜色输出（改用 printf，避免 echo -e 的多余换行）
 color() {
     case "$1" in
@@ -36,7 +34,6 @@ color() {
         cw) printf "\e[1;37m%s\e[0m" "$2" ;;  # 白色
     esac
 }
-
 # 状态显示和时间统计
 status_info() {
     local task_name="$1" begin_time=$(date +%s) exit_code time_info
@@ -51,17 +48,14 @@ status_info() {
         printf "%s %s %s %s %s\n" "$(color cy "⏳ $task_name")" "[" "$(color cr ✖)" "]" "$(color cw "$time_info")"
     fi
 }
-
 # 查找目录
 find_dir() {
     find $1 -maxdepth 3 -type d -name "$2" -print -quit 2>/dev/null
 }
-
 # 打印信息
 print_info() {
     printf "%s %-40s %s %s %s\n" "$1" "$2" "$3" "$4" "$5"
 }
-
 # 添加整个源仓库(git clone)
 git_clone() {
     local repo_url branch target_dir current_dir
@@ -89,7 +83,6 @@ git_clone() {
         print_info "$(color cb 添加)" "$target_dir" "[" "$(color cb ✔)" "]"
     fi
 }
-
 # 添加源仓库内的指定目录
 clone_dir() {
     local repo_url branch temp_dir=$(mktemp -d)
@@ -127,7 +120,6 @@ clone_dir() {
     done
     rm -rf "$temp_dir"
 }
-
 # 添加源仓库内的所有子目录
 clone_all() {
     local repo_url branch temp_dir=$(mktemp -d)
@@ -168,7 +160,6 @@ clone_all() {
     fi
     rm -rf "$temp_dir"
 }
-
 # 主流程
 main() {
     echo "$(color cp "🚀 开始运行自定义脚本")"
@@ -200,7 +191,6 @@ main() {
     echo "$(color cp "✅ 自定义脚本运行完成")"
     echo "========================================"
 }
-
 # 拉取编译源码
 clone_source_code() {
     # 设置编译源码与分支
@@ -214,12 +204,10 @@ clone_source_code() {
     ln -sf /workdir/openwrt $GITHUB_WORKSPACE/openwrt
     [ -d openwrt ] && cd openwrt || exit
     echo "OPENWRT_PATH=$PWD" >> $GITHUB_ENV
-
     # 设置luci版本为18.06
     sed -i '/luci/d' feeds.conf.default
     sed -i '1a src-git luci https://github.com/coolsnowwolf/luci.git;master' feeds.conf.default
 }
-
 # 设置环境变量
 set_variable_values() {
     local TARGET_NAME SUBTARGET_NAME KERNEL TOOLS_HASH
@@ -246,31 +234,48 @@ set_variable_values() {
     echo "COMMIT_MESSAGE=$(git show -s --date=short --format='内容: %s')" >> $GITHUB_ENV
     echo "COMMIT_HASH=$(git show -s --date=short --format='hash: %H')" >> $GITHUB_ENV
 }
-
-# 下载部署toolchain缓存
+# 下载部署toolchain缓存（仅限本仓库，不使用任何第三方缓存）
 download_toolchain() {
-    local cache_xa cache_xc
-    if [[ "$TOOLCHAIN" = 'true' ]]; then
-        cache_xa=$(curl -sL "https://api.github.com/repos/$GITHUB_REPOSITORY/releases" | awk -F '"' '/download_url/{print $4}' | grep "$CACHE_NAME")
-        cache_xc=$(curl -sL "https://api.github.com/repos/haiibo/toolchain-cache/releases" | awk -F '"' '/download_url/{print $4}' | grep "$CACHE_NAME")
-        if [[ "$cache_xa" || "$cache_xc" ]]; then
-            wget -qc -t=3 "${cache_xa:-$cache_xc}"
-            if compgen -G "*.tzst" > /dev/null; then
-                tar -I unzstd -xf *.tzst || tar -xf *.tzst
-                [ "$cache_xa" ] || (cp -f *.tzst $GITHUB_WORKSPACE/output && echo "OUTPUT_RELEASE=true" >> $GITHUB_ENV)
-                [ -d staging_dir ] && sed -i 's/ $(tool.*\/stamp-compile)//' Makefile
-            fi
-        else
+    local cache_url
+    if [[ "$TOOLCHAIN" != 'true' ]]; then
+        echo "REBUILD_TOOLCHAIN=true" >> $GITHUB_ENV
+        echo "ℹ️ TOOLCHAIN=false，跳过缓存，本地重建工具链"
+        return 99
+    fi
+    echo "🔍 仅在本仓库查找缓存: $GITHUB_REPOSITORY"
+    echo "🔍 目标缓存名: $CACHE_NAME"
+    cache_url=$(curl -sL -H "Authorization: Bearer ${GITHUB_TOKEN:-}" \
+        "https://api.github.com/repos/$GITHUB_REPOSITORY/releases" \
+        | awk -F '"' '/download_url/{print $4}' \
+        | grep -F "$CACHE_NAME" | head -n 1)
+    if [[ -z "$cache_url" ]]; then
+        echo "REBUILD_TOOLCHAIN=true" >> $GITHUB_ENV
+        echo "⚠️ 本仓库未找到缓存，本地重建工具链"
+        return 99
+    fi
+    echo "⬇️ 命中本仓库缓存: $cache_url"
+    wget -qc -t=3 "$cache_url" || {
+        echo "REBUILD_TOOLCHAIN=true" >> $GITHUB_ENV
+        echo "⚠️ 缓存下载失败，本地重建工具链"
+        rm -f *.tzst
+        return 99
+    }
+    if compgen -G "*.tzst" > /dev/null; then
+        tar -I unzstd -xf *.tzst || tar -xf *.tzst || {
             echo "REBUILD_TOOLCHAIN=true" >> $GITHUB_ENV
-            echo "⚠️ 未找到最新工具链"
+            echo "⚠️ 缓存解压失败，本地重建工具链"
+            rm -f *.tzst
             return 99
-        fi
+        }
+        [ -d staging_dir ] && sed -i 's/ $(tool.*\/stamp-compile)//' Makefile
+        rm -f *.tzst
+        echo "✅ 已从本仓库缓存恢复工具链"
     else
         echo "REBUILD_TOOLCHAIN=true" >> $GITHUB_ENV
+        echo "⚠️ 未生成 tzst 文件，本地重建工具链"
         return 99
     fi
 }
-
 # 添加额外软件源（istore 应用商店 + NAS/Quickstart）
 add_extra_feeds() {
     # iStore 应用商店
@@ -285,12 +290,10 @@ add_extra_feeds() {
         cat feeds.conf.default | grep -v "^#" | grep -v "^$"
     fi
 }
-
 # 更新&安装插件
 update_install_feeds() {
     ./scripts/feeds update -a 1>/dev/null 2>&1
     ./scripts/feeds install -a 1>/dev/null 2>&1
-
     # LEDE 的 coolsnowwolf/packages 当前只有 golang 包，且默认是 Go 1.27.x。
     # 这里只做诊断，不强制改成 golang1.27/host，因为 LEDE 没有该版本目录。
     if [[ -d feeds/packages/lang/golang ]]; then
@@ -298,14 +301,12 @@ update_install_feeds() {
         grep -nE 'GO_VERSION_MAJOR_MINOR|GO_VERSION_PATCH|PKG_NAME' feeds/packages/lang/golang/golang/Makefile 2>/dev/null || true
     fi
 }
-
 # 添加额外插件
 add_custom_packages() {
     echo "📦 添加额外插件..."
     # 创建插件保存目录
     destination_dir="package/A"
     [ -d "$destination_dir" ] || mkdir -p "$destination_dir"
-
     # 基础插件
     git_clone https://github.com/kongfl888/luci-app-adguardhome
     clone_all lua https://github.com/sirpdboy/luci-app-ddns-go
@@ -317,45 +318,37 @@ add_custom_packages() {
     git_clone https://github.com/pymumu/openwrt-smartdns smartdns
     git_clone https://github.com/ximiTech/luci-app-msd_lite
     git_clone https://github.com/ximiTech/msd_lite
-
     # 科学上网插件
     clone_all https://github.com/fw876/helloworld
     clone_all https://github.com/Openwrt-Passwall/openwrt-passwall-packages
     clone_all https://github.com/Openwrt-Passwall/openwrt-passwall
     clone_all https://github.com/Openwrt-Passwall/openwrt-passwall2
     clone_dir https://github.com/vernesong/OpenClash luci-app-openclash
-
     # Themes
     git_clone 18.06 https://github.com/kiddin9/luci-theme-edge
     git_clone 18.06 https://github.com/jerrykuku/luci-theme-argon
     git_clone 18.06 https://github.com/jerrykuku/luci-app-argon-config
     clone_dir https://github.com/xiaoqingfengATGH/luci-theme-infinityfreedom luci-theme-infinityfreedom-ng
     clone_dir https://github.com/haiibo/packages luci-theme-opentomcat
-
     # 晶晨宝盒
     clone_all lua https://github.com/ophub/luci-app-amlogic
     sed -i "s|firmware_repo.*|firmware_repo 'https://github.com/$GITHUB_REPOSITORY'|g" $destination_dir/luci-app-amlogic/root/etc/config/amlogic
     sed -i "s|ARMv8|$RELEASE_TAG|g" $destination_dir/luci-app-amlogic/root/etc/config/amlogic
-
     # 修复Makefile路径
     find "$destination_dir" -type f -name "Makefile" | xargs sed -i \
         -e 's?\.\./\.\./\(lang\|devel\)?$(TOPDIR)/feeds/packages/\1?' \
         -e 's?\.\./\.\./luci.mk?$(TOPDIR)/feeds/luci/luci.mk?'
-
     # LEDE 没有 golang1.27 包，不能使用 golang1.27/host。
     # Xray 继续使用 golang/host，由 LEDE 当前 Go 1.27.x 编译。
     ensure_xray_uses_default_golang() {
         local xray_makefile
-
         xray_makefile=$(find package feeds -path '*/xray-core/Makefile' -type f 2>/dev/null | head -n 1)
         if [ -z "$xray_makefile" ]; then
             echo "⚠️ 未找到 xray-core/Makefile，跳过 Xray Go 依赖检查"
             return 0
         fi
-
         echo "🔍 找到 Xray Makefile: $xray_makefile"
         grep -nE 'PKG_VERSION|PKG_BUILD_DEPENDS|GO_PKG' "$xray_makefile" || true
-
         # 防止误把 OpenWrt 25.12 的 golang1.27/host 写法带到 LEDE
         if grep -q '^PKG_BUILD_DEPENDS:=golang1\.27/host$' "$xray_makefile"; then
             sed -i 's/^PKG_BUILD_DEPENDS:=golang1\.27\/host$/PKG_BUILD_DEPENDS:=golang\/host/' "$xray_makefile"
@@ -365,12 +358,9 @@ add_custom_packages() {
         else
             echo "⚠️ Xray 的 PKG_BUILD_DEPENDS 不是预期值，请人工检查"
         fi
-
         grep -nE 'PKG_VERSION|PKG_BUILD_DEPENDS|GO_PKG' "$xray_makefile" || true
     }
-
     ensure_xray_uses_default_golang
-
     # 转换插件语言翻译
     for e in $(ls -d $destination_dir/luci-*/po feeds/luci/applications/luci-*/po); do
         if [[ -d $e/zh-cn && ! -d $e/zh_Hans ]]; then
@@ -380,32 +370,25 @@ add_custom_packages() {
         fi
     done
 }
-
 # 加载个人设置
 apply_custom_settings() {
     local orig_version
     [ -e "$GITHUB_WORKSPACE/files" ] && mv "$GITHUB_WORKSPACE/files" files
-
     # 设置固件rootfs大小
     if [ "$PART_SIZE" ]; then
         sed -i '/ROOTFS_PARTSIZE/d' "$GITHUB_WORKSPACE/$CONFIG_FILE"
         echo "CONFIG_TARGET_ROOTFS_PARTSIZE=$PART_SIZE" >> "$GITHUB_WORKSPACE/$CONFIG_FILE"
     fi
-
     # 修改默认ip地址
     [ "$IP_ADDRESS" ] && sed -i '/lan) ipad/s/".*"/"'"$IP_ADDRESS"'"/' package/base-files/*/bin/config_generate
-
     # ttyd免登录
     sed -i 's|/bin/login|/bin/login -f root|g' feeds/packages/utils/ttyd/files/ttyd.config
-
     # 更改argon主题背景
     [ -e "$GITHUB_WORKSPACE/images/bg1.jpg" ] && \
         cp -f $GITHUB_WORKSPACE/images/bg1.jpg feeds/luci/themes/luci-theme-argon/htdocs/luci-static/argon/img/bg1.jpg
-
     # 修改版本为编译日期
     orig_version=$(awk -F "'" '/DISTRIB_REVISION=/{print $2}' package/lean/default-settings/files/zzz-default-settings)
     sed -i "s/$orig_version/R$(date +%y.%-m.%-d)/g" package/lean/default-settings/files/zzz-default-settings
-
     # 修改NAS菜单名称
     for lang in zh-cn zh_Hans; do
         file="feeds/luci/applications/luci-app-samba4/po/$lang/samba4.po"
@@ -416,34 +399,27 @@ apply_custom_settings() {
         fi
     done
 }
-
 # 更新配置文件
 update_config_file() {
     [ -e "$GITHUB_WORKSPACE/$CONFIG_FILE" ] && cp -f "$GITHUB_WORKSPACE/$CONFIG_FILE" .config
     make defconfig 1>/dev/null 2>&1
 }
-
 # 显示 Go 工具链与 Xray 诊断信息
 show_go_build_info() {
     echo "========================================"
     echo "🔍 LEDE Go 工具链与 Xray 诊断"
     echo "========================================"
-
     echo "--- Go 包目录 ---"
     find feeds/packages/lang package -maxdepth 3 -type d -name 'golang*' 2>/dev/null | sort
-
     echo "--- LEDE 默认 Go 版本 ---"
     grep -nE 'GO_VERSION_MAJOR_MINOR|GO_VERSION_PATCH|PKG_NAME' \
         feeds/packages/lang/golang/golang/Makefile 2>/dev/null || true
-
     echo "--- Xray Makefile ---"
     find package feeds -path '*/xray-core/Makefile' -type f -print -exec \
         grep -nE 'PKG_VERSION|PKG_BUILD_DEPENDS|GO_PKG' {} \; 2>/dev/null || true
-
     echo "--- .config 中 Go/Xray 配置 ---"
     grep -E 'CONFIG_PACKAGE_(golang|xray-core)|CONFIG_GOLANG' .config 2>/dev/null || true
 }
-
 # 检测指令集架构
 detect_openwrt_arch() {
     local config="${1:-.config}"
@@ -460,7 +436,6 @@ detect_openwrt_arch() {
         arc_*) echo "arc" ;; *) echo "unknown" ;;
     esac
 }
-
 # 下载openclash运行内核
 preset_openclash_core() {
     CPU_ARCH=$(detect_openwrt_arch ".config")
@@ -471,7 +446,6 @@ preset_openclash_core() {
         return 99
     fi
 }
-
 # 下载zsh终端工具
 preset_shell_tools() {
     if grep -q "zsh=y" .config; then
@@ -481,7 +455,6 @@ preset_shell_tools() {
         return 99
     fi
 }
-
 # 显示编译信息
 show_build_info() {
     echo -e "$(color cy "📊 当前编译信息")"
@@ -493,5 +466,4 @@ show_build_info() {
     echo "🔷 编译架构: $(color cc "$CPU_ARCH")"
     echo "========================================"
 }
-
 main "$@"
