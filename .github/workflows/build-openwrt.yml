@@ -13,17 +13,23 @@ on:
           - immortalwrt
           - lede
       branch:
-        description: '源码分支（留空则使用该源码默认分支）'
-        required: false
-        default: ''
-      kernel_version:
-        description: '内核版本（留空则使用源码默认，如 6.6）'
-        required: false
-        default: ''
-      config_file:
-        description: '配置文件路径'
+        description: '源码分支'
         required: true
-        default: 'configs/x86_64.config'
+        default: 'openwrt-25.12'
+        type: choice
+        options:
+          - openwrt-25.12
+          - openwrt-24.10
+      kernel_version:
+        description: '内核版本'
+        required: true
+        default: 'default'
+        type: choice
+        options:
+          - default
+          - '6.6'
+          - '6.12'
+          - '6.18'
       lan_ip:
         description: '默认 LAN IP'
         required: true
@@ -57,7 +63,6 @@ on:
           - '%Y%m%d'
 
 env:
-  CONFIG_FILE: ${{ inputs.config_file }}
   DIY_P1_SH: diy-part1.sh
   DIY_P2_SH: diy-part2.sh
   TZ: Asia/Shanghai
@@ -102,19 +107,29 @@ jobs:
         sudo swapon /swapfile
 
     - name: Resolve source
+      id: resolve
       run: |
         case "${{ inputs.source }}" in
           openwrt)
-            URL="https://github.com/openwrt/openwrt"; BRANCH="openwrt-25.12" ;;
+            URL="https://github.com/openwrt/openwrt"; BRANCH="openwrt-25.12"
+            CONFIG="configs/x86_64-openwrt.config" ;;
           immortalwrt)
-            URL="https://github.com/immortalwrt/immortalwrt"; BRANCH="openwrt-25.12" ;;
+            URL="https://github.com/immortalwrt/immortalwrt"; BRANCH="openwrt-25.12"
+            CONFIG="configs/x86_64-immortalwrt.config" ;;
           lede)
-            URL="https://github.com/coolsnowwolf/lede"; BRANCH="master" ;;
+            URL="https://github.com/coolsnowwolf/lede"; BRANCH="master"
+            CONFIG="configs/x86_64-lede.config" ;;
         esac
-        if [ -n "${{ inputs.branch }}" ]; then BRANCH="${{ inputs.branch }}"; fi
+        if [ "${{ inputs.source }}" != "lede" ] && [ -n "${{ inputs.branch }}" ]; then
+          BRANCH="${{ inputs.branch }}"
+        fi
         echo "REPO_URL=$URL" >> $GITHUB_ENV
         echo "REPO_BRANCH=$BRANCH" >> $GITHUB_ENV
-        echo "Resolved: $URL @ $BRANCH"
+        echo "CONFIG_FILE=$CONFIG" >> $GITHUB_ENV
+        echo "REPO_URL=$URL" >> $GITHUB_OUTPUT
+        echo "REPO_BRANCH=$BRANCH" >> $GITHUB_OUTPUT
+        echo "CONFIG_FILE=$CONFIG" >> $GITHUB_OUTPUT
+        echo "Resolved: $URL @ $BRANCH, config=$CONFIG"
 
     - name: Clone source
       working-directory: /workdir
@@ -151,9 +166,10 @@ jobs:
       working-directory: /workdir/openwrt
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        SOURCE: ${{ inputs.source }}
       run: |
         chmod +x $GITHUB_WORKSPACE/$DIY_P2_SH
-        $GITHUB_WORKSPACE/$DIY_P2_SH
+        $GITHUB_WORKSPACE/$DIY_P2_SH "$SOURCE"
 
     - name: Load config
       working-directory: /workdir/openwrt
@@ -185,13 +201,13 @@ jobs:
 
     - name: Get current date
       id: date
-      if: success() && inputs.upload_release == true
+      if: success()
       run: echo "DATE=$(date +'${{ inputs.date_format }}')" >> $GITHUB_OUTPUT
 
     - uses: actions/upload-artifact@v4
       if: success() && inputs.upload_artifact == true
       with:
-        name: openwrt-x86_64
+        name: openwrt-x86_64-${{ steps.date.outputs.DATE }}
         path: ${{github.workspace}}/output
 
     - name: Upload to Release
@@ -204,9 +220,9 @@ jobs:
           # OpenWrt x86_64 自动编译
 
           ## 构建信息
-          - **源码**: ${{ inputs.source }} (${{ env.REPO_URL }} @ ${{ env.REPO_BRANCH }})
-          - **内核版本**: ${{ inputs.kernel_version || '源码默认' }}
-          - **配置文件**: ${{ inputs.config_file }}
+          - **源码**: ${{ inputs.source }} (${{ steps.resolve.outputs.REPO_URL }} @ ${{ steps.resolve.outputs.REPO_BRANCH }})
+          - **内核版本**: ${{ inputs.kernel_version == 'default' && '源码默认' || inputs.kernel_version }}
+          - **配置文件**: ${{ steps.resolve.outputs.CONFIG_FILE }}
           - **编译日期**: ${{ steps.date.outputs.DATE }}
           - **运行编号**: #${{ github.run_number }}
 
@@ -221,7 +237,6 @@ jobs:
           - PassWall
           - Docker + Docker Compose
           - Argon 主题
-          - KMS (vlmcsd)
           - OpenSSH
           - USB 网卡支持
         files: ${{github.workspace}}/output/*
