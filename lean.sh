@@ -232,7 +232,7 @@ clone_source_code() {
 
     # 设置luci版本为18.06
     sed -i '/luci/d' feeds.conf.default
-    sed -i '1a src-git luci https://github.com/coolsnowwolf/luci.git;master' feeds.conf.default
+    sed -i '1a src-git luci https://github.com/coolsnowwolf/luci.git;openwrt-25.12' feeds.conf.default
 }
 
 # 设置环境变量
@@ -295,22 +295,6 @@ download_toolchain() {
 update_install_feeds() {
     ./scripts/feeds update -a 1>/dev/null 2>&1
     ./scripts/feeds install -a 1>/dev/null 2>&1
-    fix_luci_apk_version
-}
-
-# 修复 coolsnowwolf/luci master 旧版 luci.mk 生成的 PKG_VERSION 带前导 git-：
-fix_luci_apk_version() {
-    local mk="feeds/luci/luci.mk"
-    if [ ! -f "$mk" ]; then
-        echo "⚠️ 未找到 $mk，跳过 luci APK 版本修复（feeds 可能未安装成功）"
-        return 0
-    fi
-    if grep -q "printf 'git-%s.%05d-%s'" "$mk"; then
-        sed -i "s/printf 'git-%s\.%05d-%s'/printf '%s.%05d~%s'/" "$mk"
-        echo "✅ 已规范化 feeds/luci/luci.mk 版本生成器：去除前导 git-，末段 -hash 改为 ~hash"
-    else
-        echo "ℹ️ feeds/luci/luci.mk 未发现旧版 git- 生成器（可能上游已修复），跳过"
-    fi
 }
 
 # 添加额外插件
