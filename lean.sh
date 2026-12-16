@@ -230,10 +230,6 @@ clone_source_code() {
     [ -d openwrt ] && cd openwrt || exit
     echo "OPENWRT_PATH=$PWD" >> $GITHUB_ENV
 
-    # 锁定 luci feed 为 openwrt-25.12 分支，与 lede master 及新防火墙栈对齐。
-    # 旧写法强制 ;master（旧栈 3af75fc）会让旧 luci-app-firewall 硬依赖 legacy firewall、
-    # collections/luci 依赖已不匹配的 luci-mod-admin-full，rootfs 安装阶段报 Error 9
-    # （firewall4/firewall 冲突、luci-mod-admin-full no such package，见 step11_compile.txt 29405-29415）。
     # 保留 sed 替换机制：先删除 feeds.conf.default 中生效的 luci 源行，再在首行后插入锁定行。
     sed -i '/^src-git luci /d' feeds.conf.default
     sed -i '1a src-git luci https://github.com/coolsnowwolf/luci.git;openwrt-25.12' feeds.conf.default
