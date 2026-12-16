@@ -325,9 +325,9 @@ add_custom_packages() {
     clone_dir https://github.com/vernesong/OpenClash luci-app-openclash
 
     # Themes
-    git_clone 18.06 https://github.com/kiddin9/luci-theme-edge
-    git_clone 18.06 https://github.com/jerrykuku/luci-theme-argon
-    git_clone 18.06 https://github.com/jerrykuku/luci-app-argon-config
+    # git_clone 18.06 https://github.com/kiddin9/luci-theme-edge
+    git_clone https://github.com/jerrykuku/luci-theme-argon
+    # git_clone 18.06 https://github.com/jerrykuku/luci-app-argon-config
     clone_dir https://github.com/xiaoqingfengATGH/luci-theme-infinityfreedom luci-theme-infinityfreedom-ng
     clone_dir https://github.com/haiibo/packages luci-theme-opentomcat
 
