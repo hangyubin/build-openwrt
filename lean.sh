@@ -295,42 +295,15 @@ download_toolchain() {
 update_install_feeds() {
     ./scripts/feeds update -a 1>/dev/null 2>&1
     ./scripts/feeds install -a 1>/dev/null 2>&1
-    fix_luci_apk_version
 }
 
-# 修复 coolsnowwolf/luci master 旧版 luci.mk 生成的 PKG_VERSION 带前导 git-：
-fix_luci_apk_version() {
-    local mk="feeds/luci/luci.mk"
-    if [ ! -f "$mk" ]; then
-        echo "⚠️ 未找到 $mk，跳过 luci APK 版本修复（feeds 可能未安装成功）"
-        return 0
-    fi
-    if grep -q "printf 'git-%s.%05d-%s'" "$mk"; then
-        sed -i "s/printf 'git-%s\.%05d-%s'/printf '%s.%05d~%s'/" "$mk"
-        echo "✅ 已规范化 feeds/luci/luci.mk 版本生成器：去除前导 git-，末段 -hash 改为 ~hash"
-    else
-        echo "ℹ️ feeds/luci/luci.mk 未发现旧版 git- 生成器（可能上游已修复），跳过"
-    fi
-}
-
-# Argon v3 集成：清理 feed 中与 v3 主题冲突的同名/同源包扫描入口。
-# feeds install 后 package/feeds/luci/<pkg> 是指向 feeds/luci/<feed>/<pkg> 的相对软链
-# （lede scripts/feeds: ln -sf ../../../$path ./package/feeds/$feed/）。
-# 构建扫描 package/feeds/<feed>/* 软链；rm -rf 对软链只删除链接、不删除目标目录，安全。
-# 本函数只删除固定路径的软链，绝不触碰 package/feeds/luci/ 下其他包；幂等、缺失不报错。
 cleanup_argon_feed_packages() {
     local theme_link cfg_link
-    # 1) 主题包：仅当 git_clone 未替换 feed 目录、v3 实体落在 package/A/luci-theme-argon 时，
-    #    才删除 feed 主题软链，避免 feed 自带 v2.4.3 与 package/A 的 v3 同时被扫描。
-    #    正常替换路径（feeds/luci/themes/luci-theme-argon 已是 v3）保留软链。
     theme_link="package/feeds/luci/luci-theme-argon"
     if [ -f "package/A/luci-theme-argon/Makefile" ] && { [ -e "$theme_link" ] || [ -L "$theme_link" ]; }; then
         rm -rf "$theme_link"
         echo "✅ 已移除 feed 主题软链 $theme_link（v3 实体位于 package/A，避免 v2 重复定义）"
     fi
-    # 2) 旧配置插件：25.12 feed 自带 applications/luci-app-argon-config 完整插件
-    #    （含 rpcd/menu/acl/uci-defaults 与 /etc/config/argon），与 v3 主题内置配置重叠。
-    #    移除其扫描软链，由 v3 主题接管配置；feed 源目录 feeds/luci/applications/ 下的实体保留不动。
     cfg_link="package/feeds/luci/luci-app-argon-config"
     if [ -e "$cfg_link" ] || [ -L "$cfg_link" ]; then
         rm -rf "$cfg_link"
@@ -365,23 +338,13 @@ add_custom_packages() {
     clone_all https://github.com/Openwrt-Passwall/openwrt-passwall2
     clone_dir https://github.com/vernesong/OpenClash luci-app-openclash
 
-    # Themes
-    git_clone 18.06 https://github.com/kiddin9/luci-theme-edge
-    # Argon v3：克隆 jerrykuku/luci-theme-argon 的 master 分支（v3.2.2，主题已内置配置页/RPC/设置）。
-    # git_clone 会按目录名在 package/ feeds/ target/ 中查找同名目录并替换：
-    # 正常情况下替换 feeds/luci/themes/luci-theme-argon（feed 自带 v2.4.3），
-    # 此时 package/feeds/luci/luci-theme-argon 软链仍指向替换后的 v3，无需删除；
-    # 若未命中 feed 目录则落到 package/A/luci-theme-argon，由 cleanup_argon_feed_packages 处理软链。
+    # Themes 
     git_clone master https://github.com/jerrykuku/luci-theme-argon
-    # 旧独立 luci-app-argon-config 仓库（1.0-r20261008）停止克隆：
-    # 它与 v3 主题内置的配置/RPC/设置页/图标重复，APK 安装会报
-    # "trying to overwrite ... owned by luci-theme-argon"。
-    # 若必须保留旧包名，请改用主题仓库 compat/luci-app-argon-config 空迁移包，
-    # 且构建树中只保留一个定义；本轮默认不引入。
     # git_clone 18.06 https://github.com/jerrykuku/luci-app-argon-config
-    clone_dir https://github.com/xiaoqingfengATGH/luci-theme-infinityfreedom luci-theme-infinityfreedom-ng
-    clone_dir https://github.com/haiibo/packages luci-theme-opentomcat
-
+    # clone_dir https://github.com/xiaoqingfengATGH/luci-theme-infinityfreedom luci-theme-infinityfreedom-ng
+    # clone_dir https://github.com/haiibo/packages luci-theme-opentomcat
+    # git_clone 18.06 https://github.com/kiddin9/luci-theme-edge
+    
     # 晶晨宝盒
     clone_all lua https://github.com/ophub/luci-app-amlogic
     sed -i "s|firmware_repo.*|firmware_repo 'https://github.com/$GITHUB_REPOSITORY'|g" $destination_dir/luci-app-amlogic/root/etc/config/amlogic
@@ -401,8 +364,6 @@ add_custom_packages() {
             ln -s zh_Hans $e/zh-cn 2>/dev/null
         fi
     done
-
-    # 清理 Argon v3 与 feed 自带包的冲突扫描入口（须在 feeds install 之后、make defconfig/编译之前）
     cleanup_argon_feed_packages
 }
 
@@ -430,11 +391,6 @@ apply_custom_settings() {
     # 设置root用户密码为空
     # sed -i '/CYXluq4wUazHjmCDBCqXF/d' package/lean/default-settings/files/zzz-default-settings 
     
-    # 更改 Argon 主题背景（容错，不致脚本失败）。
-    # v3 主题默认背景为 htdocs/luci-static/argon/img/bg1.webp（旧版 v2 为 bg1.jpg，路径与格式均已变化）。
-    # 仅当用户提供 images/bg1.jpg 且目标主题图片目录存在时才复制；源缺失/目标缺失均跳过并提示。
-    # 注意：v3 默认引用 bg1.webp，直接放入 bg1.jpg 需主题 CSS/JS 引用才会生效；
-    #       更推荐在 /etc/config/argon 中用 main_background/online_wallpaper 配置背景（见集成说明）。
     argon_theme_dir=""
     for d in feeds/luci/themes/luci-theme-argon package/A/luci-theme-argon; do
         if [ -f "$d/Makefile" ]; then
